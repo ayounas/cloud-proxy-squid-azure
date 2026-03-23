@@ -1,0 +1,61 @@
+# ------------------------------------------------------------------------------
+# Squid Configuration Template
+# ------------------------------------------------------------------------------
+# This file is rendered by tools/render-squid-config/render.py
+# Do not edit the generated squid.conf directly.
+
+# --- 1. Basic Settings ---
+http_port 3128
+visible_hostname proxy.internal
+forwarded_for delete
+via off
+
+# Minimal configuration, plain CONNECT only as per requirements
+# No SSL Bump, No Authentication
+
+# --- 2. Logs ---
+# Output logs in a custom format suitable for Azure Monitor Agent collection
+logformat azure_json {"@timestamp": "%{%Y-%m-%dT%H:%M:%S%z}tg", "client_ip": "%>a", "user_ident": "%ul", "method": "%rm", "url": "%ru", "status": "%>Hs", "bytes": "%<st", "duration": "%tr", "hierarchy": "%Sh", "mime": "%mt"}
+access_log daemon:/var/log/squid/access.json azure_json
+cache_store_log none
+cache_log /var/log/squid/cache.log
+
+# Rotate logs if relying on logrotate, AMA will tail them
+logfile_rotate 10
+
+# Disable caching for explicit outbound proxy to ensure consistency
+cache deny all
+
+# --- 3. Core ACL Declarations ---
+acl SSL_ports port 443
+acl Safe_ports port 80
+acl Safe_ports port 443
+
+# Include extra safe ports dynamically
+{{ ACL_PORTS }}
+
+acl CONNECT method CONNECT
+
+# --- 4. Destinations ---
+# Include dynamic destinations
+{{ ACL_DESTINATIONS }}
+
+# --- 5. Base Security Rules ---
+# Deny requests to certain unsafe ports
+http_access deny !Safe_ports
+
+# Deny CONNECT to other than secure SSL ports
+http_access deny CONNECT !SSL_ports
+
+# Only allow cachemgr access from localhost
+http_access allow localhost manager
+http_access deny manager
+
+# --- 6. Allow / Deny Policy Rules ---
+# We inject fragments here in alphanumeric order
+
+{{ ACL_RULES }}
+
+# --- 7. Default Deny ---
+# And finally deny all other access to this proxy
+http_access deny all

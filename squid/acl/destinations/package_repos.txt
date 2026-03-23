@@ -1,0 +1,6 @@
+.archive.ubuntu.com
+.security.ubuntu.com
+packages.microsoft.com
+pypi.org
+files.pythonhosted.org
+registry.npmjs.org

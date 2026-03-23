@@ -1,0 +1,22 @@
+location = "eastus"
+
+address_space         = ["10.1.0.0/16"]
+proxy_subnet_prefixes = ["10.1.1.0/24"]
+pls_subnet_prefixes   = ["10.1.2.0/24"]
+
+min_instances = 2
+max_instances = 3
+vm_size       = "Standard_D2s_v5"
+
+# Authentication
+admin_username = "squidadmin"
+ssh_public_key = "ssh-rsa "
+
+# Allows temporary access over internet for Dev validation
+enable_public_ip = true
+
+admin_email = "alerts-dev@contoso.com"
+
+# The CI pipeline will automatically pass -var="squid_image_id=..." based on the last AIB build, 
+# or Terraform could use a `data` block to fetch the latest image version from the gallery.
+squid_image_id = "/subscriptions/c666c312-2631-40fb-bbdb-e8fc98547012/resourceGroups/squid-proxy-dev-rg/providers/Microsoft.Compute/galleries/squidproxydevgal/images/azure-linux-squid"

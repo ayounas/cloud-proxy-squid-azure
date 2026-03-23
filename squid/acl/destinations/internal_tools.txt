@@ -1,0 +1,2 @@
+.internal.contoso.com
+api.internal.network

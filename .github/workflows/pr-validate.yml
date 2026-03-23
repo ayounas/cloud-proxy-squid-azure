@@ -1,0 +1,74 @@
+name: PR Validation
+
+on:
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - 'infra/**'
+      - 'squid/**'
+      - 'image/**'
+      - '.github/workflows/pr-validate.yml'
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+jobs:
+  validate-squid-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Render Squid Config
+        run: |
+          python3 tools/render-squid-config/render.py \
+            --template squid/templates/squid.conf.template \
+            --ports-dir squid/acl/ports \
+            --dest-dir squid/acl/destinations \
+            --allow-dir squid/acl/allow \
+            --deny-dir squid/acl/deny \
+            --output /tmp/squid.conf
+
+      - name: Validate Squid Config
+        run: |
+          chmod +x tools/validate-squid-config/validate.sh
+          ./tools/validate-squid-config/validate.sh /tmp/squid.conf
+
+  terraform-validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./infra
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: OIDC Login to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Terraform Format
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ vars.TFSTATE_RG }}" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_SA }}" \
+            -backend-config="container_name=${{ vars.TFSTATE_CONTAINER }}" \
+            -backend-config="key=pr-validation.tfstate"
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      # For a real pipeline, we could run tfsec/tflint here
+      - name: TFSec Scan
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          working_directory: ./infra

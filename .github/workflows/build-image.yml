@@ -1,0 +1,86 @@
+name: Build and Publish Image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+    paths:
+      - 'image/**'
+      - 'squid/**'
+      - '.github/workflows/build-image.yml'
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  aib-build:
+    runs-on: ubuntu-latest
+    environment: dev
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: OIDC Login to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Package Configs and Scripts
+        run: |
+          mkdir -p payload
+          cp -r image squid tools payload/
+          cd payload
+          tar -czf ../payload.tar.gz *
+          cd ..
+
+      - name: Upload Payload to AIB Staging Storage
+        run: |
+          # Fetch the storage account name emitted by the image-builder module
+          # Since Terraform state is remote, we can query it using Azure CLI if the environment is deployed.
+          # Alternatively, assuming standard naming convention based on terraform logic: squidproxydevstg
+          STG_ACCOUNT="squidproxydevstg"
+          
+          az storage blob upload \
+            --account-name $STG_ACCOUNT \
+            --container-name payloads \
+            --name payload.tar.gz \
+            --file payload.tar.gz \
+            --auth-mode login \
+            --overwrite
+
+      - name: Trigger Azure Image Builder Run
+        run: |
+          # AIB template name is derived from main module: squid-proxy-dev-aib
+          TEMPLATE_NAME="squid-proxy-dev-aib"
+          RG_NAME="squid-proxy-dev-rg"
+          
+          echo "Starting Azure Image Builder..."
+          az resource invoke-action \
+            --resource-group $RG_NAME \
+            --resource-type  Microsoft.VirtualMachineImages/imageTemplates \
+            --name $TEMPLATE_NAME \
+            --action Run
+
+      - name: Check Image Build Status
+        run: |
+          TEMPLATE_NAME="squid-proxy-dev-aib"
+          RG_NAME="squid-proxy-dev-rg"
+          
+          # Query the RUN state
+          RUN_STATE=$(az resource show \
+            --resource-group $RG_NAME \
+            --resource-type Microsoft.VirtualMachineImages/imageTemplates \
+            --name $TEMPLATE_NAME \
+            --query "properties.lastRunStatus.runState" -o tsv)
+            
+          echo "Run state is: $RUN_STATE"
+          
+          if [[ "$RUN_STATE" != "Succeeded" ]]; then
+            echo "Image Build Failed! See Azure Portal logs for details."
+            exit 1
+          fi
